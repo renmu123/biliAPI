@@ -1,7 +1,10 @@
 import { BaseRequest } from "../base/index.js";
 import Auth from "../base/Auth.js";
 
-import type { getMasterInfoReturnType } from "../types/live.js";
+import type {
+  GetInfoByRoomReturnType,
+  getMasterInfoReturnType,
+} from "../types/live.js";
 
 export default class Live extends BaseRequest {
   private noAuthUseCookie: boolean;
@@ -75,6 +78,21 @@ export default class Live extends BaseRequest {
           useCookie,
         },
       }
+    );
+  }
+
+  /**
+   * 获取网页端直播间信息
+   * @param room_id 房间号
+   * @param useCookie 是否使用 Cookie
+   */
+  async getInfoByRoom(room_id: number): Promise<GetInfoByRoomReturnType> {
+    const signParams = await this.WbiSign({
+      room_id,
+      web_location: "444.8",
+    });
+    return this.request.get(
+      `https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByRoom?${signParams}`
     );
   }
 

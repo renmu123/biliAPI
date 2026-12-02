@@ -1,3 +1,61 @@
+/** 网页端直播间信息；其他活动及功能字段随房间配置变化。 */
+export interface GetInfoByRoomReturnType {
+  room_info: {
+    uid: number;
+    room_id: number;
+    short_id: number;
+    title: string;
+    cover: string;
+    tags: string;
+    background: string;
+    description: string;
+    live_status: 0 | 1 | 2;
+    live_start_time: number;
+    area_id: number;
+    area_name: string;
+    parent_area_id: number;
+    parent_area_name: string;
+    keyframe: string;
+    online: number;
+    [key: string]: unknown;
+  };
+  anchor_info: {
+    base_info: {
+      uname: string;
+      face: string;
+      gender: string;
+      official_info: {
+        role: number;
+        title: string;
+        desc: string;
+        [key: string]: unknown;
+      };
+      [key: string]: unknown;
+    };
+    live_info: {
+      level: number;
+      [key: string]: unknown;
+    };
+    relation_info: {
+      attention: number;
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  news_info: {
+    uid: number;
+    ctime: string;
+    content: string;
+    [key: string]: unknown;
+  };
+  popularity: {
+    popularity: number;
+    popularity_text: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 export interface getMasterInfoReturnType {
   /** Information about the user */
   info: {

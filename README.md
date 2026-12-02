@@ -198,6 +198,10 @@ const query = await utils.WbiSign({
 
 `client.live.getRoomInfo(room_id)`
 
+### 获取网页端直播间信息
+
+`client.live.getInfoByRoom(5055636)`
+
 ### 获取某主播信息
 
 `client.live.getMasterInfo(uid)`
