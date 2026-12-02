@@ -596,6 +596,16 @@ export default class Platform extends BaseRequest {
       {
         params: {
           t: Date.now(),
+          "x-bili-locale-json": JSON.stringify({
+            c_locale: { language: "zh", script: "Hans" },
+            always_translate: false,
+          }),
+          "x-bili-device-req-json": JSON.stringify({
+            platform: "web",
+            device: "pc",
+            mobi_app: "web_cn",
+            spmid: "0.0",
+          }),
           csrf: csrf,
         },
       }
@@ -684,6 +694,16 @@ export default class Platform extends BaseRequest {
       {
         params: {
           t: Date.now(),
+          "x-bili-locale-json": JSON.stringify({
+            c_locale: { language: "zh", script: "Hans" },
+            always_translate: false,
+          }),
+          "x-bili-device-req-json": JSON.stringify({
+            platform: "web",
+            device: "pc",
+            mobi_app: "web_cn",
+            spmid: "0.0",
+          }),
           csrf: csrf,
         },
       }
