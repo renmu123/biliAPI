@@ -121,20 +121,17 @@ export class BaseRequest {
     return encWbi(params, this.wbiKeys.img_key, this.wbiKeys.sub_key);
   }
   /**
-   * 获取buvid3,buvid3
+   * 获取 buvid3、buvid（对应 buvid4）
    */
   protected async getBuvid() {
     if (this.buvid?.buvid3) return this.buvid;
-    const res = await this.request.get(
+    const res = await this.request.get<unknown, { b_3: string; b_4: string }>(
       "https://api.bilibili.com/x/frontend/finger/spi"
     );
     this.buvid = {
-      buvid3: res.data.b_3,
-      buvid: res.data.b_4,
+      buvid3: res.b_3,
+      buvid: res.b_4,
     };
-    return {
-      buvid3: res.data.b_3,
-      buvid: res.data.b_4,
-    };
+    return this.buvid;
   }
 }

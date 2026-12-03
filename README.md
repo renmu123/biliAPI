@@ -112,14 +112,15 @@ tv.on("completed", res => {
   console.log("completed", res);
   // 如果是tv端，可以直接保存后调用loadCookieFile函数
   fs.writeFileSync("cookie.json", JSON.stringify(res.data));
-  // 以下为web端扫码登录返回的参数，可以尝试使用setAuth进行登录
+  // 以下为web端扫码登录返回的参数，Cookie 从响应的 set-cookie 头获取
+  // expires 是 SESSDATA 的过期时间（Unix 秒级时间戳字符串），无有效过期属性时为 undefined
+  // Web 端保存时使用 JSON.stringify(res)，可以尝试使用 setAuth 进行登录
   //   {
   //   DedeUserID: '111',
   //   DedeUserID__ckMd5: '111',
-  //   Expires: '1718116416',
+  //   expires: '1718116416',
   //   SESSDATA: '111',
   //   bili_jct: '1111',
-  //   gourl: 'https://www.bilibili.com',
   //   refresh_token: '1111'
   // }
 });
@@ -142,6 +143,19 @@ tv.on("end", res => {
 // 可用于中断任务，并清除所有监听器
 // tv.interrupt();
 ```
+
+Web 登录默认从 `getBuvid` 接口获取额外 Cookie，可通过 `params.extraCookie` 开关（默认 `true`）控制：
+
+```js
+const web = new WebQrcodeLogin();
+// 如需关闭：new WebQrcodeLogin({ extraCookie: false })
+web.on("completed", res => {
+  console.log(res.buvid3, res.buvid4);
+});
+const url = await web.login();
+```
+
+开启后会在获取二维码前请求 buvid，失败时 `login()` 会拒绝。成功登录后，`completed` 返回值会合并 `buvid3`、`buvid4`
 
 ## 工具类
 
@@ -542,6 +556,23 @@ const reply = client.reply;
 `reply.report()`
 
 ## 通用
+
+### 获取 bili_ticket
+
+登录：非必要。签名自动生成，返回 `ticket`、`created_at`、`ttl`、`context` 和 `nav`。
+
+```js
+const client = new Client();
+const data = await client.common.getBiliTicket();
+console.log(data.ticket);
+// 过期时间（UNIX 秒级时间戳）
+console.log(data.created_at + data.ttl);
+
+// 可单独指定是否携带 Cookie
+await client.common.getBiliTicket(false);
+```
+
+`useCookie` 默认沿用实例配置；携带 Cookie 时自动使用其中的 `bili_jct` 作为 `csrf`，否则为空。返回的 ticket 可用于后续请求的 `bili_ticket` Cookie，需自行保存并在过期后重新获取。
 
 ### 获取分区
 

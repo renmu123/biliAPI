@@ -1,5 +1,5 @@
 import { BaseRequest } from "../base/index.js";
-import { md5 } from "../utils/index.js";
+import { md5, parseSetCookie } from "../utils/index.js";
 import { TypedEmitter } from "tiny-typed-emitter";
 
 import type { CommonResponse } from "../types/index.js";
@@ -38,12 +38,13 @@ type WebLoginResponse = CommonResponse<{
 interface WebCompleteResponse {
   DedeUserID: string;
   DedeUserID__ckMd5: string;
-  Expires: string;
+  /** SESSDATA 的过期时间，Unix 秒级时间戳；未提供有效过期属性时省略 */
+  expires?: string;
   SESSDATA: string;
   bili_jct: string;
-  gourl: string;
-  first_domain: string;
   refresh_token: string;
+  buvid3?: string;
+  buvid4?: string;
 }
 interface WebEmitterEvents {
   start: () => void;
@@ -258,22 +259,25 @@ export class TvQrcodeLogin extends BaseRequest {
  */
 export class WebQrcodeLogin extends BaseRequest {
   private timmer: NodeJS.Timeout | null = null;
+  private extraCookie: boolean;
   interval: number = 2000;
   emitter = new TypedEmitter<WebEmitterEvents>();
   on: TypedEmitter<WebEmitterEvents>["on"];
   once: TypedEmitter<WebEmitterEvents>["once"];
   off: TypedEmitter<WebEmitterEvents>["off"];
 
-  constructor() {
+  /** @param params.extraCookie 是否通过 getBuvid 获取额外的 buvid3、buvid4 Cookie，默认 true */
+  constructor(params: { extraCookie?: boolean } = {}) {
     super(undefined, {
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         cookie: null,
       },
     });
-    this.on = this.emitter.on.bind(this);
-    this.once = this.emitter.once.bind(this);
-    this.off = this.emitter.off.bind(this);
+    this.extraCookie = params.extraCookie ?? true;
+    this.on = this.emitter.on.bind(this.emitter);
+    this.once = this.emitter.once.bind(this.emitter);
+    this.off = this.emitter.off.bind(this.emitter);
   }
 
   /**
@@ -289,10 +293,15 @@ export class WebQrcodeLogin extends BaseRequest {
   }
   /**
    * 轮询二维码状态
-   * @param auth_code
+   * 同时返回响应头中的 cookies 和 SESSDATA 过期时间 expires（Unix 秒级时间戳字符串）
+   * @param qrcode_key
    */
-  async poll(qrcode_key: string): Promise<WebLoginResponse> {
-    const res = await this.request.get(
+  async poll(
+    qrcode_key: string
+  ): Promise<
+    WebLoginResponse & { cookies: Record<string, string>; expires?: string }
+  > {
+    const res = await this.request.get<WebLoginResponse>(
       "https://passport.bilibili.com/x/passport-login/web/qrcode/poll",
       {
         params: {
@@ -303,33 +312,28 @@ export class WebQrcodeLogin extends BaseRequest {
         },
       }
     );
-    return res.data;
+    return { ...res.data, ...parseSetCookie(res.headers["set-cookie"]) };
   }
 
   async login() {
-    function paramsToObject(entries: any) {
-      const result: {
-        [key: string]: any;
-      } = {};
-      for (const [key, value] of entries) {
-        // each 'entry' is a [key, value] tupple
-        result[key] = value;
-      }
-      return result;
+    let extraCookies: { buvid3?: string; buvid4?: string } = {};
+    if (this.extraCookie) {
+      const { buvid3, buvid } = await this.getBuvid();
+      extraCookies = { buvid3, buvid4: buvid };
     }
-
     const data = await this.getQrcode();
     const qrcode_key = data.qrcode_key;
 
     this.emitter.emit(Event.start);
     let count = 0;
     const timer = setInterval(async () => {
-      const res = await this.poll(qrcode_key);
+      const { cookies, expires, ...res } = await this.poll(qrcode_key);
       const response = res.data;
       if (response.code === 0) {
-        const url = new URL(response.url);
         const data = {
-          ...paramsToObject(url.searchParams.entries()),
+          ...extraCookies,
+          ...cookies,
+          expires,
           refresh_token: response.refresh_token,
         } as WebCompleteResponse;
         this.emitter.emit(Event.completed, data);

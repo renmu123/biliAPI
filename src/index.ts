@@ -14,6 +14,7 @@ import {
   fakeBuvid3,
   fakeDmCoverImgStr,
   subtitleJsonToSrt,
+  parseSetCookie,
 } from "./utils/index.js";
 import { protobufDecode, protoBufToXml } from "./utils/dm.js";
 import Downloader from "./utils/downloader.js";
@@ -115,6 +116,7 @@ const utils = {
   protobufDecode,
   protoBufToXml,
   subtitleJsonToSrt,
+  parseSetCookie,
 };
 
 export {
