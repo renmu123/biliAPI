@@ -70,7 +70,10 @@ interface Archive {
   tp_info: TPInfo;
   title: string;
   author: string;
+  /** 16:9 封面地址 */
   cover: string;
+  /** 4:3 封面（首页推荐流）地址，未设置时为空 */
+  cover43?: string;
   reject_reason: string;
   reject_reason_url: string;
   tag: string;

@@ -247,8 +247,12 @@ const res = await client.platform.onUploadMedia(["test.mp4"], {
   title: "测试",
   tid: 138,
   tag: "测试",
+  cover: "./cover_16x9.jpg", // 16:9 封面
+  cover43: "./cover_4x3.jpg", // 4:3 首页推荐封面，可省略
 });
 ```
+
+`cover` 为 16:9 封面，`cover43` 为 4:3 首页推荐封面，两者既可以传本地图片路径（会自动上传到B站图床），也可以直接传已上传的图片地址；不传 `cover43` 时由B站从 `cover` 裁剪。编辑投稿也支持这两个字段。
 
 或者
 
