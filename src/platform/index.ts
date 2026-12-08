@@ -473,10 +473,7 @@ export default class Platform extends BaseRequest {
       ...options,
     };
 
-    if (options.cover && !options.cover.startsWith("http")) {
-      const coverRes = await this.uploadCover(options.cover);
-      data["cover"] = coverRes.url;
-    }
+    await this.fillCoverUrls(data, options);
 
     // console.log("submit", data);
 
@@ -533,10 +530,7 @@ export default class Platform extends BaseRequest {
       ...options,
     };
 
-    if (options.cover && !options.cover.startsWith("http")) {
-      const coverRes = await this.uploadCover(options.cover);
-      data["cover"] = coverRes.url;
-    }
+    await this.fillCoverUrls(data, options);
 
     // console.log("submit", data);
 
@@ -585,10 +579,7 @@ export default class Platform extends BaseRequest {
       ...options,
     };
 
-    if (options.cover && !options.cover.startsWith("http")) {
-      const coverRes = await this.uploadCover(options.cover);
-      data["cover"] = coverRes.url;
-    }
+    await this.fillCoverUrls(data, options);
 
     return this.request.post(
       "https://member.bilibili.com/x/vu/web/add/v3",
@@ -670,10 +661,7 @@ export default class Platform extends BaseRequest {
     this.checkOptions(data);
 
     data.aid = Number(data.aid);
-    if (data.cover && !data.cover.startsWith("http")) {
-      const coverRes = await this.uploadCover(data.cover);
-      data["cover"] = coverRes.url;
-    }
+    await this.fillCoverUrls(data, data);
     if (data.desc_v2) {
       data.desc = this.convertDescV2ToDesc(data.desc_v2);
     }
@@ -708,6 +696,30 @@ export default class Platform extends BaseRequest {
         },
       }
     );
+  }
+
+  /**
+   * 解析单张封面：本地文件会先上传到B站图床，http 地址原样保留
+   * @param cover 本地文件路径或图片地址
+   */
+  private async resolveCoverUrl(cover?: string): Promise<string | null> {
+    if (!cover || cover.startsWith("http")) return null;
+    const coverRes = await this.uploadCover(cover);
+    return coverRes.url;
+  }
+
+  /**
+   * 处理投稿封面：cover 为 16:9 封面，cover43 为 4:3 封面，
+   * 本地路径会先上传再写入，已有的 http 地址保持不变
+   */
+  private async fillCoverUrls(
+    data: { cover?: string; cover43?: string },
+    options: { cover?: string; cover43?: string }
+  ) {
+    const cover = await this.resolveCoverUrl(options.cover);
+    if (cover) data.cover = cover;
+    const cover43 = await this.resolveCoverUrl(options.cover43);
+    if (cover43) data.cover43 = cover43;
   }
 
   /**

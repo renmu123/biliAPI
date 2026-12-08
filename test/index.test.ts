@@ -91,6 +91,156 @@ describe("Platform", () => {
       expect(postSpy.mock.calls[0][1].sortByCid).toBeUndefined();
     });
   });
+
+  describe("cover", () => {
+    const createPlatform = () => {
+      const platform = new Platform() as any;
+      platform.auth = {
+        cookieObj: { bili_jct: "csrf" },
+        authLogin: vi.fn(),
+      };
+      vi.spyOn(platform, "checkOptions").mockReturnValue(true);
+      return platform;
+    };
+
+    it("should upload local 16:9 and 4:3 covers before submitting", async () => {
+      const platform = createPlatform();
+      const uploadCoverSpy = vi
+        .spyOn(platform, "uploadCover")
+        .mockResolvedValueOnce({ url: "https://i0.hdslb.com/cover.jpg" })
+        .mockResolvedValueOnce({ url: "https://i0.hdslb.com/cover43.jpg" });
+      const postSpy = vi
+        .spyOn(platform.request, "post")
+        .mockResolvedValue({ aid: 1, bvid: "BV1" } as any);
+
+      await platform.addMediaWebApiV3(
+        [{ cid: 1, filename: "1.mp4", title: "1" }],
+        {
+          title: "title",
+          tag: "tag",
+          tid: 1,
+          cover: "./cover_16x9.jpg",
+          cover43: "./cover_4x3.jpg",
+        }
+      );
+
+      expect(uploadCoverSpy).toHaveBeenNthCalledWith(1, "./cover_16x9.jpg");
+      expect(uploadCoverSpy).toHaveBeenNthCalledWith(2, "./cover_4x3.jpg");
+      // @ts-ignore
+      const data = postSpy.mock.calls[0][1];
+      expect(data.cover).toBe("https://i0.hdslb.com/cover.jpg");
+      expect(data.cover43).toBe("https://i0.hdslb.com/cover43.jpg");
+    });
+
+    it("should keep remote cover url without uploading", async () => {
+      const platform = createPlatform();
+      const uploadCoverSpy = vi.spyOn(platform, "uploadCover");
+      const postSpy = vi
+        .spyOn(platform.request, "post")
+        .mockResolvedValue({ aid: 1, bvid: "BV1" } as any);
+
+      await platform.addMediaWebApiV3(
+        [{ cid: 1, filename: "1.mp4", title: "1" }],
+        {
+          title: "title",
+          tag: "tag",
+          tid: 1,
+          cover: "https://i0.hdslb.com/cover.jpg",
+          cover43: "https://i0.hdslb.com/cover43.jpg",
+        }
+      );
+
+      expect(uploadCoverSpy).not.toHaveBeenCalled();
+      // @ts-ignore
+      const data = postSpy.mock.calls[0][1];
+      expect(data.cover).toBe("https://i0.hdslb.com/cover.jpg");
+      expect(data.cover43).toBe("https://i0.hdslb.com/cover43.jpg");
+    });
+
+    it("should keep archive cover43 when editing other fields", async () => {
+      const platform = createPlatform();
+      vi.spyOn(platform, "getArchive").mockResolvedValue({
+        archive: {
+          aid: 1,
+          title: "title",
+          tag: "tag",
+          tid: 1,
+          desc: "",
+          copyright: 1,
+          no_reprint: 1,
+          source: "",
+          desc_format_id: 0,
+          dynamic: "",
+          mission_id: 0,
+          cover: "https://i0.hdslb.com/cover.jpg",
+          cover43: "https://i0.hdslb.com/cover43.jpg",
+        },
+        watermark: {
+          state: 1,
+        },
+        videos: [],
+      } as any);
+      const uploadCoverSpy = vi.spyOn(platform, "uploadCover");
+      const postSpy = vi
+        .spyOn(platform.request, "post")
+        .mockResolvedValue({ aid: 1, bvid: "BV1" } as any);
+
+      await platform.editMediaWebApi(
+        [],
+        { aid: 1, title: "new title" },
+        "append"
+      );
+
+      expect(uploadCoverSpy).not.toHaveBeenCalled();
+      // @ts-ignore
+      const data = postSpy.mock.calls[0][1];
+      expect(data.cover).toBe("https://i0.hdslb.com/cover.jpg");
+      expect(data.cover43).toBe("https://i0.hdslb.com/cover43.jpg");
+    });
+
+    it("should upload local cover43 when editing", async () => {
+      const platform = createPlatform();
+      vi.spyOn(platform, "getArchive").mockResolvedValue({
+        archive: {
+          aid: 1,
+          title: "title",
+          tag: "tag",
+          tid: 1,
+          desc: "",
+          copyright: 1,
+          no_reprint: 1,
+          source: "",
+          desc_format_id: 0,
+          dynamic: "",
+          mission_id: 0,
+          cover: "https://i0.hdslb.com/cover.jpg",
+        },
+        watermark: {
+          state: 1,
+        },
+        videos: [],
+      } as any);
+      const uploadCoverSpy = vi
+        .spyOn(platform, "uploadCover")
+        .mockResolvedValue({ url: "https://i0.hdslb.com/cover43_new.jpg" });
+      const postSpy = vi
+        .spyOn(platform.request, "post")
+        .mockResolvedValue({ aid: 1, bvid: "BV1" } as any);
+
+      await platform.editMediaWebApi(
+        [],
+        { aid: 1, title: "title", cover43: "./cover_4x3.jpg" },
+        "append"
+      );
+
+      expect(uploadCoverSpy).toHaveBeenCalledTimes(1);
+      expect(uploadCoverSpy).toHaveBeenCalledWith("./cover_4x3.jpg");
+      // @ts-ignore
+      const data = postSpy.mock.calls[0][1];
+      expect(data.cover).toBe("https://i0.hdslb.com/cover.jpg");
+      expect(data.cover43).toBe("https://i0.hdslb.com/cover43_new.jpg");
+    });
+  });
 });
 
 describe("Subtitle Utils", () => {
