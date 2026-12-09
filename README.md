@@ -157,6 +157,12 @@ const url = await web.login();
 
 开启后会在获取二维码前请求 buvid，失败时 `login()` 会拒绝。成功登录后，`completed` 返回值会合并 `buvid3`、`buvid4`
 
+### 刷新 Cookie
+
+Web 端 Cookie 有效期较短，可使用 `completed` 返回的凭证刷新，刷新后旧的 `refresh_token` 会失效，需要保存新的凭证：
+
+`const newCredential = await web.refresh(res);`
+
 ## 工具类
 
 ```js

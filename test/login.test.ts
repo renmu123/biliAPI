@@ -188,3 +188,163 @@ describe("WebQrcodeLogin", () => {
     });
   });
 });
+
+describe("WebQrcodeLogin refresh", () => {
+  const infoUrl = "https://passport.bilibili.com/x/passport-login/web/cookie/info";
+  const refreshUrl =
+    "https://passport.bilibili.com/x/passport-login/web/cookie/refresh";
+  const confirmUrl =
+    "https://passport.bilibili.com/x/passport-login/web/confirm/refresh";
+  const credential = {
+    SESSDATA: "old-session",
+    bili_jct: "old-csrf",
+    refresh_token: "old-refresh-token",
+    DedeUserID: "123",
+    buvid3: "buvid3",
+    buvid4: "buvid4",
+  };
+
+  let login: WebQrcodeLogin;
+  let adapter: MockAdapter;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-03T00:00:00Z"));
+    login = new WebQrcodeLogin({ extraCookie: false });
+    adapter = new MockAdapter(login.request);
+  });
+
+  afterEach(() => {
+    adapter.restore();
+    vi.useRealTimers();
+  });
+
+  it("refreshes cookies and confirms with the old refresh token", async () => {
+    adapter
+      .onGet(/correspond\/1\//)
+      .reply(200, '<html><div id="1-name">refresh-csrf</div></html>');
+    adapter.onPost(refreshUrl).reply(
+      200,
+      { code: 0, message: "OK", ttl: 1, data: { refresh_token: "new-refresh-token" } },
+      {
+        "set-cookie": [
+          "DedeUserID=123; Path=/",
+          "SESSDATA=new-session; Path=/; Expires=Thu, 03 Jun 2027 00:00:00 GMT",
+          "bili_jct=new-csrf; Path=/",
+        ],
+      }
+    );
+    adapter.onPost(confirmUrl).reply(200, { code: 0, message: "OK", ttl: 1 });
+
+    await expect(login.refresh(credential)).resolves.toEqual({
+      DedeUserID: "123",
+      SESSDATA: "new-session",
+      bili_jct: "new-csrf",
+      expires: String(Date.parse("2027-06-03T00:00:00Z") / 1000),
+      refresh_token: "new-refresh-token",
+    });
+
+    const correspond = adapter.history.get[0];
+    expect(correspond.url).toMatch(
+      /^https:\/\/www\.bilibili\.com\/correspond\/1\/[0-9a-f]{256}$/
+    );
+    expect(correspond.headers?.cookie).toContain("SESSDATA=old-session");
+    expect(correspond.headers?.cookie).toContain("ac_time_value=old-refresh-token");
+    expect(correspond.headers?.cookie).not.toContain("buvid3=buvid3");
+
+    const refresh = adapter.history.post[0];
+    expect(refresh.data).toBe(
+      "csrf=old-csrf&refresh_csrf=refresh-csrf&refresh_token=old-refresh-token&source=main_web"
+    );
+
+    const confirm = adapter.history.post[1];
+    expect(confirm.url).toBe(confirmUrl);
+    expect(confirm.data).toBe(
+      "refresh_csrf=refresh_csrf&source=main_web&csrf=new-csrf&refresh_token=old-refresh-token"
+    );
+    expect(confirm.headers?.cookie).toContain("SESSDATA=new-session");
+    expect(confirm.headers?.cookie).toContain("ac_time_value=new-refresh-token");
+  });
+
+  it.each([
+    { status: 404, message: "correspondPath 过期或错误" },
+    { status: 200, message: "获取刷新 Cookie 的 csrf 失败" },
+  ])("rejects when correspond returns $status", async ({ status, message }) => {
+    adapter.onGet(/correspond\/1\//).reply(status, "<html></html>");
+    await expect(login.refresh(credential)).rejects.toThrow(message);
+    expect(adapter.history.post).toHaveLength(0);
+  });
+
+  it("rejects when the refresh request fails", async () => {
+    adapter
+      .onGet(/correspond\/1\//)
+      .reply(200, '<div id="1-name">refresh-csrf</div>');
+    adapter
+      .onPost(refreshUrl)
+      .reply(200, { code: -101, message: "账号未登录", ttl: 1 });
+    await expect(login.refresh(credential)).rejects.toThrow("账号未登录");
+    expect(adapter.history.post).toHaveLength(1);
+  });
+
+  it("rejects when the refreshed cookies are missing", async () => {
+    adapter
+      .onGet(/correspond\/1\//)
+      .reply(200, '<div id="1-name">refresh-csrf</div>');
+    adapter
+      .onPost(refreshUrl)
+      .reply(200, { code: 0, message: "OK", ttl: 1, data: { refresh_token: "new" } });
+    await expect(login.refresh(credential)).rejects.toThrow(
+      "响应中缺少 SESSDATA 或 bili_jct"
+    );
+    expect(adapter.history.post).toHaveLength(1);
+  });
+
+  it.each([
+    { refresh: true, expected: true },
+    { refresh: false, expected: false },
+  ])("checks whether a refresh is needed: $refresh", async ({ refresh, expected }) => {
+    adapter
+      .onGet(infoUrl)
+      .reply(200, { code: 0, message: "OK", ttl: 1, data: { refresh, timestamp: 0 } });
+    await expect(login.checkRefresh(credential)).resolves.toBe(expected);
+    expect(adapter.history.get[0].headers?.cookie).toBe(
+      "SESSDATA=old-session; bili_jct=old-csrf; ac_time_value=old-refresh-token; DedeUserID=123; buvid3=buvid3; buvid4=buvid4"
+    );
+  });
+
+  it("rejects when the cookie is invalid", async () => {
+    adapter
+      .onGet(infoUrl)
+      .reply(200, { code: -101, message: "账号未登录", ttl: 1 });
+    await expect(login.checkRefresh(credential)).rejects.toThrow("账号未登录");
+  });
+
+  it("returns buvid from getBuvid when extraCookie is enabled", async () => {
+    login = new WebQrcodeLogin({ extraCookie: true });
+    adapter = new MockAdapter(login.request);
+    adapter
+      .onGet(buvidUrl)
+      .reply(200, { code: 0, data: { b_3: "fresh-buvid3", b_4: "fresh-buvid4" } });
+    adapter
+      .onGet(/correspond\/1\//)
+      .reply(200, '<div id="1-name">refresh-csrf</div>');
+    adapter.onPost(refreshUrl).reply(
+      200,
+      { code: 0, message: "OK", ttl: 1, data: { refresh_token: "new-refresh-token" } },
+      { "set-cookie": ["SESSDATA=new-session; Path=/", "bili_jct=new-csrf; Path=/"] }
+    );
+    adapter.onPost(confirmUrl).reply(200, { code: 0, message: "OK", ttl: 1 });
+
+    await expect(login.refresh(credential)).resolves.toEqual({
+      SESSDATA: "new-session",
+      bili_jct: "new-csrf",
+      expires: undefined,
+      refresh_token: "new-refresh-token",
+      buvid3: "fresh-buvid3",
+      buvid4: "fresh-buvid4",
+    });
+    expect(adapter.history.get.some(request => request.url === buvidUrl)).toBe(
+      true
+    );
+  });
+});
