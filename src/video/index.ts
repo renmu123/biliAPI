@@ -410,7 +410,6 @@ export default class Video extends BaseRequest {
     if (!subtitles.length) {
       throw new Error("视频没有字幕");
     }
-    console.log("subtitles", subtitles);
     let subtitle = subtitles.find((item: any) => {
       if (options.subtitleId != null) {
         return String(item.id || item.id_str) === String(options.subtitleId);
