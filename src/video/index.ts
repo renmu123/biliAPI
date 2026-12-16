@@ -609,7 +609,7 @@ export default class Video extends BaseRequest {
         : (options.cachePath ?? os.tmpdir());
 
     // let loadedSize = 0;
-    let audioDownloader: Downloader | null,
+    let audioDownloader: Downloader | null = null,
       videoDownloader: Downloader | null = null;
 
     if (!options.disableVideo) {
@@ -641,7 +641,7 @@ export default class Video extends BaseRequest {
             progress: {
               loaded: loaded,
               total: total,
-              progress: loaded / total,
+              progress: total ? loaded / total : 0,
             },
           };
           emitter.emit("progress", data);
@@ -692,12 +692,8 @@ export default class Video extends BaseRequest {
     }
 
     const clean = () => {
-      try {
-        fs.promises.unlink(videoDownloader.filePath);
-        fs.promises.unlink(audioDownloader.filePath);
-      } catch (error) {
-        console.warn(error);
-      }
+      videoDownloader?.cleanup().catch(console.warn);
+      audioDownloader?.cleanup().catch(console.warn);
     };
 
     emitter.on("download-completed", async files => {
@@ -738,11 +734,7 @@ export default class Video extends BaseRequest {
         if (!options.disableVideo) videoDownloader.start();
         if (!options.disableAudio) audioDownloader.start();
       },
-      cancel: () => {
-        if (!options.disableVideo) videoDownloader.cancel();
-        if (!options.disableAudio) audioDownloader.cancel();
-        clean();
-      },
+      cancel: clean,
       on(
         event: "progress" | "completed" | "error",
         callback: (res: any) => void
@@ -818,11 +810,7 @@ export default class Video extends BaseRequest {
     });
 
     const clean = () => {
-      try {
-        fs.promises.unlink(videoDownloader.filePath);
-      } catch (error) {
-        console.warn(error);
-      }
+      videoDownloader.cleanup().catch(console.warn);
     };
 
     emitter.on("error", () => {
@@ -838,10 +826,7 @@ export default class Video extends BaseRequest {
       start: () => {
         videoDownloader.start();
       },
-      cancel: () => {
-        videoDownloader.cancel();
-        clean();
-      },
+      cancel: clean,
       on(
         event: "progress" | "completed" | "error",
         callback: (res: any) => void
