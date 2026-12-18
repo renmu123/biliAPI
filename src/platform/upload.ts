@@ -107,7 +107,6 @@ export class WebVideoUploader extends BaseRequest {
       /** 自动选择线路时排除的 zone-upcdn 组合，例如 cs-bldsa */
       lineBlacklist?: string[];
       zone?: string;
-      throttleRate?: number;
       // 使用必剪的预上传接口，web的存在406风控，b-cut的看起来不存在
       bcutPreUpload?: boolean;
     } = {}
@@ -543,20 +542,45 @@ export class WebVideoUploader extends BaseRequest {
         timeout: 1000000,
         rejectUnauthorized: false,
       };
-      // console.log("Uploading chunk to", options);
+      // 超时、断流和取消可能先后触发，单次请求只结算一次。
+      let settled = false;
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        abortSignal.removeEventListener("abort", onAbort);
+        if (error) {
+          req.destroy();
+          if (!Buffer.isBuffer(fileStream)) fileStream.destroy();
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+      const onAbort = () => finish(new CancelError("Upload aborted"));
+      const onTimeout = () => finish(new Error("Upload request timed out"));
+      const onInterrupted = () => finish(new Error("Upload response aborted"));
+
       const req = https.request(options, res => {
         let responseData = "";
 
+        res.once("timeout", onTimeout);
+        res.once("aborted", onInterrupted);
+        res.on("error", error => {
+          finish(new Error(`Upload response failed: ${error.message}`));
+        });
+        res.once("close", () => {
+          if (!settled) onInterrupted();
+        });
         res.on("data", chunk => {
           responseData += chunk;
         });
 
-        res.on("end", () => {
-          // console.log("Upload response ended", res);
+        res.once("end", () => {
+          if (res.complete === false) return onInterrupted();
           if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-            resolve();
+            finish();
           } else {
-            reject(
+            finish(
               new Error(
                 `Upload failed with status: ${res.statusCode}, response: ${responseData}`
               )
@@ -565,33 +589,13 @@ export class WebVideoUploader extends BaseRequest {
         });
       });
 
+      req.once("timeout", onTimeout);
       req.on("error", error => {
-        // if (abortSignal.aborted) {
-        //   return;
-        // }
-        // console.log("Upload request error", error);
-        reject(new Error(`Upload request failed: ${error.message}`));
+        finish(new Error(`Upload request failed: ${error.message}`));
       });
 
-      // 处理中止信号
-      if (abortSignal.aborted) {
-        const abortError = new CancelError("Upload aborted");
-        reject(abortError);
-        req.destroy();
-        return;
-      }
-
-      abortSignal.addEventListener(
-        "abort",
-        () => {
-          const abortError = new CancelError("Upload aborted");
-          reject(abortError);
-          req.destroy();
-        },
-        {
-          once: true,
-        }
-      );
+      if (abortSignal.aborted) return onAbort();
+      abortSignal.addEventListener("abort", onAbort, { once: true });
 
       // 如果是 Buffer，直接写入
       if (Buffer.isBuffer(fileStream)) {
@@ -601,21 +605,13 @@ export class WebVideoUploader extends BaseRequest {
       } else {
         // 如果是流，监听进度并管道连接
         fileStream.on("data", (chunk: Buffer) => {
-          if (abortSignal.aborted) {
-            uploaded = 0;
-            onProgress(uploaded);
-            return;
-          }
+          if (settled) return;
           uploaded += chunk.length;
           onProgress(uploaded);
         });
 
         fileStream.on("error", error => {
-          reject(new Error(`File stream error: ${error.message}`));
-        });
-
-        fileStream.on("end", () => {
-          // File stream ended
+          finish(new Error(`File stream error: ${error.message}`));
         });
 
         // 将文件流管道连接到请求
@@ -642,7 +638,10 @@ export class WebVideoUploader extends BaseRequest {
           size
         );
         if (this.options.limitRate > 0) {
-          stream = stream.pipe(new Throttle(this.options.limitRate * 1024));
+          const source = stream;
+          stream = source.pipe(new Throttle(this.options.limitRate * 1024));
+          source.on("error", error => stream.destroy(error));
+          stream.once("close", () => source.destroy());
         }
 
         await this.uploadChunkApi(options, stream, streamSize);

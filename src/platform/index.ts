@@ -144,8 +144,8 @@ export default class Platform extends BaseRequest {
     const uploadTasks: WebVideoUploader[] = [];
     for (let i = 0; i < mediaOptions.length; i++) {
       const uploader = new WebVideoUploader(mediaOptions[i], this.auth, {
-        retryDelay: retryOptions.delay,
-        retryTimes: retryOptions.times,
+        retryDelay: retryOptions.delay ?? 3000,
+        retryTimes: retryOptions.times ?? 3,
       });
       uploadTasks.push(uploader);
       queue.add(() => uploader.upload());
