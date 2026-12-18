@@ -421,7 +421,14 @@ export class WebQrcodeLogin extends BaseRequest {
    * @returns 是否需要刷新，Cookie 已失效时抛出异常
    */
   async checkRefresh(credential: WebCredential): Promise<boolean> {
-    const res = await this.request.get<CommonResponse<{ refresh: boolean }>>(
+    const info = await this.getCookieInfo(credential);
+    return !!info?.refresh;
+  }
+
+  private async getCookieInfo(credential: WebCredential) {
+    const res = await this.request.get<
+      CommonResponse<{ refresh: boolean; timestamp: number }>
+    >(
       "https://passport.bilibili.com/x/passport-login/web/cookie/info",
       {
         headers: { cookie: this.buildCookie(credential) },
@@ -434,7 +441,7 @@ export class WebQrcodeLogin extends BaseRequest {
     if (res.data.code !== 0) {
       throw new Error(`检查 Cookie 是否需要刷新失败：${res.data.message}`);
     }
-    return !!res.data.data?.refresh;
+    return res.data.data;
   }
 
   /**
@@ -506,21 +513,27 @@ export class WebQrcodeLogin extends BaseRequest {
       .join("; ");
   }
 
-  private getCorrespondPath() {
+  private getCorrespondPath(timestamp: number) {
     const encrypted = crypto.publicEncrypt(
       {
         key: CORRESPOND_PUBLIC_KEY,
         padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
         oaepHash: "sha256",
       },
-      Buffer.from(`refresh_${Math.round(Date.now())}`)
+      Buffer.from(`refresh_${timestamp}`)
     );
     return encrypted.toString("hex");
   }
 
   private async getRefreshCsrf(credential: WebCredential) {
+    // 本机时钟偏快几秒就可能导致 correspond 返回 404。
+    const info = await this.getCookieInfo(credential);
+    const timestamp = info?.timestamp;
+    if (!Number.isSafeInteger(timestamp) || timestamp <= 0) {
+      throw new Error("刷新 Cookie 失败：服务器时间戳无效");
+    }
     const res = await this.request.get<string>(
-      `https://www.bilibili.com/correspond/1/${this.getCorrespondPath()}`,
+      `https://www.bilibili.com/correspond/1/${this.getCorrespondPath(timestamp)}`,
       {
         headers: { cookie: this.buildCookie(credential, crypto.randomUUID()) },
         validateStatus: status => status === 200 || status === 404,

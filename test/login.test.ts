@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import MockAdapter from "axios-mock-adapter";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebQrcodeLogin } from "../src/user/login.js";
@@ -191,6 +192,11 @@ describe("WebQrcodeLogin", () => {
 
 describe("WebQrcodeLogin refresh", () => {
   const infoUrl = "https://passport.bilibili.com/x/passport-login/web/cookie/info";
+  const serverTimestamp = Date.parse("2026-12-02T23:59:56Z");
+  const cookieInfo = {
+    code: 0,
+    data: { refresh: false, timestamp: serverTimestamp },
+  };
   const refreshUrl =
     "https://passport.bilibili.com/x/passport-login/web/cookie/refresh";
   const confirmUrl =
@@ -212,14 +218,17 @@ describe("WebQrcodeLogin refresh", () => {
     vi.setSystemTime(new Date("2026-12-03T00:00:00Z"));
     login = new WebQrcodeLogin({ extraCookie: false });
     adapter = new MockAdapter(login.request);
+    adapter.onGet(infoUrl).reply(200, cookieInfo);
   });
 
   afterEach(() => {
     adapter.restore();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
-  it("refreshes cookies and confirms with the old refresh token", async () => {
+  it("uses server time for manual refresh even when refresh is false", async () => {
+    const encrypt = vi.spyOn(crypto, "publicEncrypt");
     adapter
       .onGet(/correspond\/1\//)
       .reply(200, '<html><div id="1-name">refresh-csrf</div></html>');
@@ -244,7 +253,12 @@ describe("WebQrcodeLogin refresh", () => {
       refresh_token: "new-refresh-token",
     });
 
-    const correspond = adapter.history.get[0];
+    const [info, correspond] = adapter.history.get;
+    expect(info.url).toBe(infoUrl);
+    expect(encrypt).toHaveBeenCalledWith(
+      expect.anything(),
+      Buffer.from(`refresh_${serverTimestamp}`)
+    );
     expect(correspond.url).toMatch(
       /^https:\/\/www\.bilibili\.com\/correspond\/1\/[0-9a-f]{256}$/
     );
@@ -265,6 +279,16 @@ describe("WebQrcodeLogin refresh", () => {
     expect(confirm.headers?.cookie).toContain("SESSDATA=new-session");
     expect(confirm.headers?.cookie).toContain("ac_time_value=new-refresh-token");
   });
+
+  it.each([undefined, 0, -1, 1.5])(
+    "stops before correspond for invalid server timestamp %s",
+    async timestamp => {
+      adapter.onGet(infoUrl).reply(200, { code: 0, data: { timestamp } });
+      await expect(login.refresh(credential)).rejects.toThrow("服务器时间戳");
+      expect(adapter.history.get).toHaveLength(1);
+      expect(adapter.history.post).toHaveLength(0);
+    }
+  );
 
   it.each([
     { status: 404, message: "correspondPath 过期或错误" },
@@ -317,11 +341,14 @@ describe("WebQrcodeLogin refresh", () => {
       .onGet(infoUrl)
       .reply(200, { code: -101, message: "账号未登录", ttl: 1 });
     await expect(login.checkRefresh(credential)).rejects.toThrow("账号未登录");
+    await expect(login.refresh(credential)).rejects.toThrow("账号未登录");
+    expect(adapter.history.post).toHaveLength(0);
   });
 
   it("returns buvid from getBuvid when extraCookie is enabled", async () => {
     login = new WebQrcodeLogin({ extraCookie: true });
     adapter = new MockAdapter(login.request);
+    adapter.onGet(infoUrl).reply(200, cookieInfo);
     adapter
       .onGet(buvidUrl)
       .reply(200, { code: 0, data: { b_3: "fresh-buvid3", b_4: "fresh-buvid4" } });
