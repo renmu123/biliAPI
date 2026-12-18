@@ -4,9 +4,11 @@ import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Auth from "../src/base/Auth.js";
+import Platform from "../src/platform/index.js";
 import { WebVideoUploader } from "../src/platform/upload.js";
 
 describe("WebVideoUploader chunk requests", () => {
@@ -148,5 +150,91 @@ describe("WebVideoUploader chunk requests", () => {
     expect(requests[0].destroyed).toBe(true);
     expect(onError).not.toHaveBeenCalled();
     expect(uploader.request.post).not.toHaveBeenCalled();
+  });
+
+  it("does not retry upload initialization when retryTimes is zero", async () => {
+    uploader.options.retryTimes = 0;
+    vi.mocked(uploader.getUploadInfo).mockRestore();
+    const error = new Error("initialization failed");
+    vi.mocked(uploader.request.post).mockRejectedValue(error);
+
+    await expect(uploader.upload()).rejects.toBe(error);
+    expect(requests).toHaveLength(0);
+    expect(uploader.request.post).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onCompleted).not.toHaveBeenCalled();
+  });
+});
+
+describe("Platform uploads with retries disabled", () => {
+  const files = [fileURLToPath(import.meta.url)];
+  const options = { title: "test", tid: 1, tag: "test" };
+  const retryOptions = { times: 0 };
+  let platform: Platform;
+
+  beforeEach(() => {
+    const auth = new Auth();
+    auth.setAuth({ SESSDATA: "test", bili_jct: "test" }, 1);
+    platform = new Platform(auth);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reports an immediate line selection failure exactly once", async () => {
+    const error = new Error("line failed");
+    const selectLine = vi
+      .spyOn(WebVideoUploader.prototype, "getUploadLineApi")
+      .mockRejectedValue(error);
+    const task = await platform.addMedia(files, options, undefined, retryOptions);
+    const onError = vi.fn();
+    task.emitter.on("error", onError);
+
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(error));
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(selectLine).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["add", "edit"])("reports a failed %s submission once", async mode => {
+    vi.spyOn(WebVideoUploader.prototype, "upload").mockResolvedValue({
+      cid: 1,
+      filename: "test",
+      title: "test",
+    });
+    const submit = vi
+      .spyOn(platform, mode === "add" ? "addMediaWebApiV3" : "editMediaWebApi")
+      .mockRejectedValue(new Error("submit failed"));
+    const task =
+      mode === "add"
+        ? await platform.addMedia(files, options, undefined, retryOptions)
+        : await platform.editMedia(
+            1,
+            files,
+            options,
+            "append",
+            undefined,
+            retryOptions
+          );
+    const onError = vi.fn();
+    task.emitter.on("error", onError);
+
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenCalledWith("Error: submit failed")
+    );
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a metadata-only edit with the original failure", async () => {
+    const error = new Error("edit failed");
+    const submit = vi
+      .spyOn(platform, "editMediaWebApi")
+      .mockRejectedValue(error);
+
+    await expect(
+      platform.editMedia(1, [], options, "append", undefined, retryOptions)
+    ).rejects.toBe(error);
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 });

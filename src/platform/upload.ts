@@ -231,8 +231,9 @@ export class WebVideoUploader extends BaseRequest {
     } catch (e) {
       if (this.status === "cancel") return;
 
-      this.emitter.emit("error", e);
       this.status = "error";
+      if (this.emitter.listenerCount("error") > 0)
+        this.emitter.emit("error", e);
       throw e;
     } finally {
       // 出错时其他并发分片可能仍在处理 abort，等待它们退出后再释放任务状态。

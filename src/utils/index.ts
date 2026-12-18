@@ -221,30 +221,23 @@ export async function spawnChild(
 /**
  * 重试函数
  * @param fn 要重试的函数
- * @param times 重试次数
+ * @param times 最大尝试次数（含首次），传 0 时只执行首次请求
  * @param delay 重试间隔时间
  */
-export function retry<T>(
+export async function retry<T>(
   fn: () => Promise<T>,
   times: number = 3,
   delay: number = 1000
 ): Promise<T> {
-  return new Promise((resolve, reject) => {
-    function attempt(currentTimes: number) {
-      fn()
-        .then(resolve)
-        .catch(err => {
-          setTimeout(() => {
-            if (currentTimes === 1) {
-              reject(err);
-            } else {
-              attempt(currentTimes - 1);
-            }
-          }, delay);
-        });
+  const maxAttempts = Number.isSafeInteger(times) && times > 0 ? times : 1;
+  for (let attempt = 1; attempt < maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, delay));
     }
-    attempt(times);
-  });
+  }
+  return fn();
 }
 
 interface SubtitleJsonItem {

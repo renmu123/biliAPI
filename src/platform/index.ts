@@ -138,7 +138,8 @@ export default class Platform extends BaseRequest {
         }
       }
     );
-    const queue = new PQueue({ concurrency: 1 });
+    // 禁用重试时请求可能立即失败，先注册好事件再启动队列。
+    const queue = new PQueue({ concurrency: 1, autoStart: false });
     const emitter = new EventEmitter();
 
     const uploadTasks: WebVideoUploader[] = [];
@@ -148,7 +149,10 @@ export default class Platform extends BaseRequest {
         retryTimes: retryOptions.times ?? 3,
       });
       uploadTasks.push(uploader);
-      queue.add(() => uploader.upload());
+      // 只从任务 Promise 转发失败，避免与上传器和队列的 error 事件重复。
+      queue.add(() => uploader.upload()).catch(err => {
+        emitter.emit("error", err);
+      });
     }
 
     const totalSize = sum(
@@ -174,9 +178,6 @@ export default class Platform extends BaseRequest {
           totalSize: totalSize,
         });
       });
-      uploader.emitter.on("error", err => {
-        emitter.emit("error", err);
-      });
     });
 
     const videos: {
@@ -186,10 +187,6 @@ export default class Platform extends BaseRequest {
     }[] = [];
     queue.on("completed", data => {
       videos.push(data);
-    });
-
-    queue.on("error", err => {
-      emitter.emit("error", err);
     });
 
     const pause = () => {
@@ -267,9 +264,9 @@ export default class Platform extends BaseRequest {
         emitter.emit("completed", res as { aid: number; bvid: string });
       } catch (error) {
         emitter.emit("error", String(error));
-        throw error;
       }
     });
+    queue.start();
 
     return {
       emitter,
@@ -373,9 +370,8 @@ export default class Platform extends BaseRequest {
         );
         emitter.emit("completed", res as { aid: number; bvid: string });
       } catch (error) {
-        // console.log("error", error);
+        if (filePaths.length === 0) throw error;
         emitter.emit("error", String(error));
-        throw new Error(error);
       }
     };
     // 编辑视频时，且为append模式，运行不设置视频
@@ -388,6 +384,7 @@ export default class Platform extends BaseRequest {
         }
         await submit();
       });
+      queue.start();
     }
 
     return {
